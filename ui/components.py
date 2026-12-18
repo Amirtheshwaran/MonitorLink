@@ -177,9 +177,13 @@ class DeviceCard(QFrame):
         self.dot.set_status("idle")
         self.status_text.setText("Scanning")
 
-    def set_linked(self, name: str, fps: str = "60 FPS"):
+    def set_linked(self, name: str, stats_text: str | None = None):
         self.icon_widget.set_active(True)
         self.name_label.setText(name)
-        self.sub_label.setText(f"Direct DXGI Stream • {fps} • Latency < 10ms")
+        label = stats_text if stats_text else "Measuring..."
+        self.sub_label.setText(f"DXGI/GDI Stream • {label}")
         self.dot.set_status("active")
         self.status_text.setText("Streaming")
+
+    def set_linked_stats(self, stats_text: str):
+        self.sub_label.setText(f"DXGI/GDI Stream • {stats_text}")

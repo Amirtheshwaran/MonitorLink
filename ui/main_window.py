@@ -109,8 +109,8 @@ class SettingsDialog(QDialog):
         g_text = QLabel(
             "<b>Wireless (Wi-Fi):</b><br>"
             "Ensure both devices are on the same Wi-Fi network. Discovery and pairing are automatic.<br><br>"
-            "<b>Wired (Direct Ethernet / USB-C):</b><br>"
-            "Connect an Ethernet or USB data cable directly between machines for sub-5ms gigabit streaming.<br><br>"
+            "<b>Wired (Direct Ethernet / USB Tethering):</b><br>"
+            "Connect an Ethernet cable or USB network bridge between machines for a dedicated local link.<br><br>"
             "<b>Hardware Note regarding Laptop HDMI Ports:</b><br>"
             "Laptop HDMI ports are video outputs only (they send video to monitors, cannot receive incoming signals). "
             "Use Wi-Fi, direct Ethernet cable, or a standard USB HDMI capture dongle.",
@@ -286,7 +286,7 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(self.btn_action)
 
         # Bottom subtle meta
-        self.meta_label = QLabel("Direct DXGI Hardware Capture • 60 FPS", self)
+        self.meta_label = QLabel("DXGI Capture (GDI fallback) • Target 60 FPS", self)
         self.meta_label.setStyleSheet("color: #52525b; font-size: 11px;")
         self.meta_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         main_layout.addWidget(self.meta_label)
@@ -400,6 +400,7 @@ class MainWindow(QMainWindow):
         self.receiver_client.delink_received.connect(self._on_remote_delink)
         self.receiver_client.frame_ready.connect(self._on_frame_received)
         self.receiver_client.stats_updated.connect(self._on_receiver_stats)
+        self.receiver_client.disconnected.connect(self._on_receiver_disconnected)
         self.receiver_client.start()
 
     def _on_action_clicked(self):
@@ -474,8 +475,7 @@ class MainWindow(QMainWindow):
         if not self.monitor_window:
             self.monitor_window = MonitorWindow(host_info=self.target_peer_name or "PC Host")
             self.monitor_window.delink_requested.connect(self._do_delink)
-            if self.receiver_client:
-                self.receiver_client.frame_ready.connect(self.monitor_window.update_frame)
+            self.monitor_window.reset_stats()
             self.monitor_window.showFullScreen()
             self.is_linked = True
             self._set_ui_linked(True)
@@ -489,26 +489,39 @@ class MainWindow(QMainWindow):
         if self.monitor_window:
             self.monitor_window.update_frame(img)
 
-    def _on_receiver_stats(self, fps: float, latency_ms: float):
+    def _on_receiver_stats(self, fps: float, rtt_ms: float):
+        from core.metrics import format_stats_text
         if self.monitor_window:
-            self.monitor_window.update_stats(fps, latency_ms)
+            self.monitor_window.update_stats(fps, rtt_ms)
+        if self.is_linked and self.current_role == "laptop":
+            self.device_card.set_linked_stats(format_stats_text(fps, rtt_ms))
+
+    def _on_receiver_disconnected(self, _reason: str):
+        if self.monitor_window:
+            self.monitor_window.reset_stats()
+        if self.is_linked and self.current_role == "laptop":
+            self.device_card.set_linked_stats("Measuring...")
 
     def _set_ui_linked(self, linked: bool):
         if linked:
+            initial_stats = (
+                "Waiting for receiver stats" if self.current_role == "pc" else "Measuring..."
+            )
             self.device_card.set_linked(
-                self.target_peer_name or ("Laptop Screen" if self.current_role == "pc" else "PC Host")
+                self.target_peer_name or ("Laptop Screen" if self.current_role == "pc" else "PC Host"),
+                stats_text=initial_stats,
             )
             self.btn_action.setText("Disconnect Display")
             self.btn_action.setProperty("class", "DangerActionBtn")
             self.btn_action.style().unpolish(self.btn_action)
             self.btn_action.style().polish(self.btn_action)
-            self.meta_label.setText("Streaming Active • Low Latency")
+            self.meta_label.setText("Streaming Active")
         else:
             self.btn_action.setText("Connect Display")
             self.btn_action.setProperty("class", "PrimaryActionBtn")
             self.btn_action.style().unpolish(self.btn_action)
             self.btn_action.style().polish(self.btn_action)
-            self.meta_label.setText("Direct DXGI Hardware Capture • 60 FPS")
+            self.meta_label.setText("DXGI Capture (GDI fallback) • Target 60 FPS")
             self._update_discovery_ui()
 
     def _on_peer_found(self, peer: dict):
