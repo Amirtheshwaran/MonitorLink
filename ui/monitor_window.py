@@ -7,6 +7,7 @@ import logging
 from PyQt6.QtCore import Qt, QTimer, QRect, pyqtSignal
 from PyQt6.QtGui import QPainter, QImage, QColor, QFont, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QWidget, QPushButton, QLabel, QHBoxLayout, QFrame
+from core.metrics import format_stats_text, normalize_metric
 from core.power_manager import PowerManager
 from ui.components import StatusDot
 
@@ -20,8 +21,8 @@ class MonitorWindow(QWidget):
         super().__init__()
         self.host_info = host_info
         self.current_image: QImage | None = None
-        self.fps = 0.0
-        self.latency_ms = 0.0
+        self.fps: float | None = None
+        self.rtt_ms: float | None = None
 
         # Window properties
         self.setWindowFlags(
@@ -70,7 +71,7 @@ class MonitorWindow(QWidget):
         self.info_label.setStyleSheet("color: #f4f4f5; font-weight: 600; font-size: 12px;")
         layout.addWidget(self.info_label)
 
-        self.stats_label = QLabel("60 FPS • 8ms", self.hud_container)
+        self.stats_label = QLabel(format_stats_text(None, None), self.hud_container)
         self.stats_label.setStyleSheet("color: #71717a; font-size: 11px; font-family: monospace;")
         layout.addWidget(self.stats_label)
 
@@ -115,10 +116,13 @@ class MonitorWindow(QWidget):
         self.current_image = image
         self.update()
 
-    def update_stats(self, fps: float, latency_ms: float):
-        self.fps = fps
-        self.latency_ms = latency_ms
-        self.stats_label.setText(f"{fps:.0f} FPS • {latency_ms:.0f}ms")
+    def update_stats(self, fps: float | None, rtt_ms: float | None):
+        self.fps = normalize_metric(fps)
+        self.rtt_ms = normalize_metric(rtt_ms)
+        self.stats_label.setText(format_stats_text(self.fps, self.rtt_ms))
+
+    def reset_stats(self):
+        self.update_stats(None, None)
 
     def paintEvent(self, event):
         painter = QPainter(self)

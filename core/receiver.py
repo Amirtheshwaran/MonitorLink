@@ -14,6 +14,8 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtGui import QImage
 import websockets
 
+from core.metrics import StreamMetrics, UNAVAILABLE_METRIC
+
 logger = logging.getLogger(__name__)
 
 
@@ -24,7 +26,7 @@ class StreamReceiver(QObject):
     disconnected = pyqtSignal(str)
     delink_received = pyqtSignal(str)
     activate_requested = pyqtSignal()
-    stats_updated = pyqtSignal(float, float)  # (fps, latency_ms)
+    stats_updated = pyqtSignal(float, float)  # (fps, network_rtt_ms); -1.0 means unavailable
 
     def __init__(self, host: str, port: int = 8765):
         super().__init__()
@@ -39,8 +41,10 @@ class StreamReceiver(QObject):
         self._control_ws = None
         self._stream_ws = None
 
-        self.current_fps = 0.0
-        self.current_latency_ms = 0.0
+        self._metrics = StreamMetrics()
+        self._ping_seq = 0
+        self.current_fps = UNAVAILABLE_METRIC
+        self.current_latency_ms = UNAVAILABLE_METRIC
         self.is_connected = False
 
     def start(self):
@@ -100,6 +104,9 @@ class StreamReceiver(QObject):
                        websockets.connect(self.stream_url, max_size=10 * 1024 * 1024) as stream_ws:
                 self._control_ws = control_ws
                 self._stream_ws = stream_ws
+                self._metrics.reset()
+                self._metrics.begin_stream()
+                self._emit_stats()
                 self.is_connected = True
                 self.connected.emit()
                 logger.info("Connected to host stream & control channels")
@@ -117,11 +124,18 @@ class StreamReceiver(QObject):
         finally:
             self.is_connected = False
             self._running = False
+            self._control_ws = None
+            self._stream_ws = None
+            self._metrics.reset()
+            self._emit_stats()
+
+    def _emit_stats(self):
+        fps, rtt_ms = self._metrics.signal_values()
+        self.current_fps = fps
+        self.current_latency_ms = rtt_ms
+        self.stats_updated.emit(fps, rtt_ms)
 
     async def _receive_frames_loop(self, stream_ws):
-        fps_count = 0
-        fps_timer = time.time()
-
         while self._running:
             try:
                 frame_bytes = await stream_ws.recv()
@@ -130,13 +144,12 @@ class StreamReceiver(QObject):
                     img = QImage()
                     if img.loadFromData(frame_bytes, "JPEG"):
                         self.frame_ready.emit(img)
-                        fps_count += 1
+                        if self._metrics.record_frame():
+                            self._emit_stats()
+                            continue
 
-                if time.time() - fps_timer >= 1.0:
-                    self.current_fps = fps_count / (time.time() - fps_timer)
-                    self.stats_updated.emit(self.current_fps, self.current_latency_ms)
-                    fps_count = 0
-                    fps_timer = time.time()
+                if self._metrics.tick_fps():
+                    self._emit_stats()
 
             except websockets.ConnectionClosed:
                 break
@@ -170,10 +183,9 @@ class StreamReceiver(QObject):
                     break
 
                 elif msg_type == "pong":
-                    sent_time = data.get("time", 0)
-                    if sent_time > 0:
-                        self.current_latency_ms = (time.time() - sent_time) * 1000.0
-                        self.stats_updated.emit(self.current_fps, self.current_latency_ms)
+                    token = data.get("time")
+                    if token is not None and self._metrics.record_pong(token) is not None:
+                        self._emit_stats()
 
             except websockets.ConnectionClosed:
                 break
@@ -184,8 +196,13 @@ class StreamReceiver(QObject):
     async def _ping_latency_loop(self, control_ws):
         while self._running:
             try:
-                msg = json.dumps({"type": "ping", "time": time.time()})
+                # Keep the wire "time" field echoed by the sender while measuring RTT monotonically.
+                self._ping_seq += 1
+                token = self._ping_seq
+                self._metrics.record_ping(token)
+                msg = json.dumps({"type": "ping", "time": token})
                 await control_ws.send(msg)
+                self._emit_stats()
                 await asyncio.sleep(1.0)
             except Exception:
                 break

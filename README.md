@@ -14,7 +14,7 @@ Portable Windows builds are available on [Releases](https://github.com/Amirthesh
   <img src="assets/preview_connected.png" width="45%" alt="MonitorLink Connected State" />
 </p>
 
-*Note: Screenshots are from an earlier `v1.0` UI capture before the display selector dropdown was added. The hardcoded `< 10ms` label shown in the older connected screenshot reflects a static UI string, not measured display latency (see [Latency measurement and limits](#latency-measurement-and-limits)).*
+*Note: Screenshots are from an earlier `v1.0` UI capture before the display selector dropdown and updated telemetry labels were added.*
 
 ## How it works
 
@@ -44,7 +44,7 @@ flowchart LR
 
 MonitorLink does **not** currently measure glass-to-glass display latency and makes no guaranteed latency claims.
 
-In `core/receiver.py`, the timer sends a JSON `{"type": "ping", "time": time.time()}` message over the `/control` WebSocket once per second; `core/streamer.py` echoes `{"type": "pong", "time": ...}`, and the receiver computes `(time.time() - sent_time) * 1000.0`. That figure is **control-channel WebSocket round-trip time (RTT)** using wall-clock `time.time()`. It is affected by event-loop blocking from synchronous capture/encode (sender) and JPEG decode (receiver), and excludes:
+In `core/receiver.py` and `core/metrics.py`, the receiver sends a JSON `{"type": "ping", "time": <sequence>}` message over the `/control` WebSocket once per second and records the send timestamp locally with `time.monotonic()`. When `core/streamer.py` echoes `{"type": "pong", "time": ...}`, the receiver computes `(time.monotonic() - sent_monotonic) * 1000.0` (preserving compatibility with the existing sender protocol). That figure is **control-channel network round-trip time (RTT)**, not glass-to-glass display latency. It is affected by event-loop blocking from synchronous capture/encode (sender) and JPEG decode (receiver), and excludes:
 
 - DXGI or GDI capture wait
 - Resize and CPU JPEG encoding time
@@ -52,7 +52,7 @@ In `core/receiver.py`, the timer sends a JSON `{"type": "ping", "time": time.tim
 - CPU JPEG decoding, Qt signal queueing, and `QPainter` repaint scheduling
 - GPU/DWM composition and panel scanout
 
-Additionally, `ui/components.py` currently renders static `"Latency < 10ms"` text and `ui/monitor_window.py` initializes its HUD label to `"60 FPS • 8ms"` before real RTT updates arrive.
+Both the desktop HUD and the browser receiver show `Measuring...` until real measurements arrive, label ping/pong values as `RTT`, expire stale measurements after 3.5 seconds, and reset displayed values on disconnect.
 
 ### Repeatable benchmarking methodology
 
@@ -139,7 +139,7 @@ Outputs `dist\MonitorLink\MonitorLink.exe` via PyInstaller (note: `pyinstaller` 
 - **Unencrypted, unauthenticated LAN transport**: WebSocket `/stream` and `/control` bind to `0.0.0.0:8765` with `Access-Control-Allow-Origin: *` and no auth token. Use only on trusted local networks; `allow_input_passthrough` is currently hardcoded to `True` on the host.
 - **No frame-drop queue or worker threads**: Capture, JPEG encode, and decode run synchronously on the asyncio event loop thread.
 - **Import-time side effect**: Importing `core/virtual_display.py` calls `VirtualDisplayManager.create_install_script()`, overwriting `install_driver.bat` with hardcoded `BASE_DIR` paths.
-- **Discovery edge cases**: `"lan" in iface.lower()` in `core/discovery.py` matches `"wlan"`, misclassifying Wi-Fi interfaces as wired; `is_opposite_role` omits `"both"`; opening `/stream` on discovery starts streaming before clicking Connect; `frame_ready` is connected twice in `ui/main_window.py`.
+- **Discovery edge cases**: `"lan" in iface.lower()` in `core/discovery.py` matches `"wlan"`, misclassifying Wi-Fi interfaces as wired; `is_opposite_role` omits `"both"`; opening `/stream` on discovery starts streaming before clicking Connect.
 - **UI version drift**: Window label displays `v1.0` while git tag is `v1.1.0`.
 - **Windows-specific runtime**: DXGI capture, GDI fallback, Win32 input injection, and `SetThreadExecutionState` require Windows. No automated Windows CI workflow exists yet.
 
@@ -151,6 +151,7 @@ MonitorLink/
 │   ├── capture.py          # bettercam DXGI capture, GDI fallback, CPU JPEG encode
 │   ├── streamer.py         # WebSocket server (/stream, /control) + static HTTP fallback
 │   ├── receiver.py         # WebSocket client, QImage decode, /control ping/pong RTT
+│   ├── metrics.py          # Monotonic RTT, FPS window, staleness/reset, label formatting
 │   ├── virtual_display.py  # Windows display topology sorting + VDD installer helper
 │   ├── discovery.py        # UDP broadcast beacon discovery (port 8766)
 │   ├── input_handler.py    # Win32 SendInput / SetCursorPos wrapper

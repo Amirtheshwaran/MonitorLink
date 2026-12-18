@@ -18,11 +18,29 @@
 
     let streamWs = null;
     let controlWs = null;
+    let pingTimer = null;
+    let pingSeq = 0;
+    const pendingPings = new Map();
     let frameCount = 0;
     let lastFpsTime = performance.now();
+    let lastFpsAt = null;
+    let lastRttAt = null;
+    const STALE_AFTER_MS = 3500;
     let img = new Image();
 
+    function resetStats() {
+        frameCount = 0;
+        lastFpsTime = performance.now();
+        lastFpsAt = null;
+        lastRttAt = null;
+        pendingPings.clear();
+        fpsStat.textContent = "Measuring...";
+        pingStat.textContent = "RTT --";
+    }
+
     function connect() {
+        disconnectAll();
+        resetStats();
         overlay.style.display = "flex";
         spinner.style.display = "block";
         retryBtn.style.display = "none";
@@ -44,8 +62,15 @@
                     retryBtn.style.display = "inline-block";
                     disconnectAll();
                 } else if (msg.type === "pong") {
-                    const rtt = Math.round(performance.now() - msg.time);
-                    pingStat.textContent = `${rtt} ms`;
+                    const sentAt = pendingPings.get(String(msg.time));
+                    if (sentAt !== undefined) {
+                        pendingPings.delete(String(msg.time));
+                        const rtt = Math.round(performance.now() - sentAt);
+                        if (rtt >= 0 && Number.isFinite(rtt)) {
+                            lastRttAt = performance.now();
+                            pingStat.textContent = `RTT ${rtt} ms`;
+                        }
+                    }
                 }
             } catch (e) {}
         };
@@ -75,6 +100,7 @@
         };
 
         streamWs.onclose = () => {
+            resetStats();
             overlayMsg.textContent = "Screen stream closed.";
             overlay.style.display = "flex";
             spinner.style.display = "none";
@@ -90,23 +116,47 @@
     }
 
     function disconnectAll() {
+        if (pingTimer !== null) { clearInterval(pingTimer); pingTimer = null; }
         if (streamWs) { streamWs.close(); streamWs = null; }
         if (controlWs) { controlWs.close(); controlWs = null; }
+        resetStats();
     }
 
     function startPing() {
-        setInterval(() => {
+        if (pingTimer !== null) { clearInterval(pingTimer); }
+        pingTimer = setInterval(() => {
             if (controlWs && controlWs.readyState === WebSocket.OPEN) {
-                controlWs.send(JSON.stringify({ type: "ping", time: performance.now() }));
+                pingSeq += 1;
+                const token = String(pingSeq);
+                if (pendingPings.size >= 16) {
+                    const oldest = pendingPings.keys().next().value;
+                    pendingPings.delete(oldest);
+                }
+                pendingPings.set(token, performance.now());
+                controlWs.send(JSON.stringify({ type: "ping", time: token }));
             }
         }, 1000);
     }
 
-    // FPS loop
+    // FPS & staleness loop
     setInterval(() => {
         const now = performance.now();
-        const fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
-        fpsStat.textContent = `${fps} FPS`;
+        if (streamWs && streamWs.readyState === WebSocket.OPEN) {
+            const elapsed = now - lastFpsTime;
+            if (elapsed > 0) {
+                const fps = Math.round((frameCount * 1000) / elapsed);
+                fpsStat.textContent = `${fps} FPS`;
+                lastFpsAt = now;
+            }
+        } else {
+            fpsStat.textContent = "Measuring...";
+        }
+        if (lastRttAt !== null && (now - lastRttAt) > STALE_AFTER_MS) {
+            pingStat.textContent = "RTT --";
+        }
+        if (lastFpsAt !== null && (now - lastFpsAt) > STALE_AFTER_MS) {
+            fpsStat.textContent = "Measuring...";
+        }
         frameCount = 0;
         lastFpsTime = now;
     }, 1000);
