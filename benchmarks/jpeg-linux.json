@@ -1,0 +1,42 @@
+{
+  "system": "Linux",
+  "architecture": "x86_64",
+  "python": "3.12.16",
+  "opencv": "5.1.0",
+  "numpy": "2.3.5",
+  "samples_per_case": 100,
+  "results": [
+    {
+      "scene": "text",
+      "quality": 75,
+      "median_ms": 4.462,
+      "p95_ms": 5.883,
+      "bytes_per_frame": 150195,
+      "payload_mbps_at_60fps": 72.09
+    },
+    {
+      "scene": "text",
+      "quality": 85,
+      "median_ms": 4.247,
+      "p95_ms": 6.657,
+      "bytes_per_frame": 183230,
+      "payload_mbps_at_60fps": 87.95
+    },
+    {
+      "scene": "noise",
+      "quality": 75,
+      "median_ms": 11.227,
+      "p95_ms": 17.969,
+      "bytes_per_frame": 1248134,
+      "payload_mbps_at_60fps": 599.1
+    },
+    {
+      "scene": "noise",
+      "quality": 85,
+      "median_ms": 12.373,
+      "p95_ms": 19.061,
+      "bytes_per_frame": 1569776,
+      "payload_mbps_at_60fps": 753.49
+    }
+  ]
+}

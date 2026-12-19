@@ -54,6 +54,26 @@ In `core/receiver.py` and `core/metrics.py`, the receiver sends a JSON `{"type":
 
 Both the desktop HUD and the browser receiver show `Measuring...` until real measurements arrive, label ping/pong values as `RTT`, expire stale measurements after 3.5 seconds, and reset displayed values on disconnect.
 
+### JPEG encoding at 1080p
+
+At quality 75, a synthetic text frame took 4.46 ms to encode at the median. A seeded noise frame took 11.23 ms, with a p95 above the 16.67 ms budget for 60 FPS. Scene detail can consume that budget before a frame reaches the network.
+
+| Synthetic input | Quality | Median ms | p95 ms | Bytes/frame | Projected Mbps at 60 FPS |
+|---|---:|---:|---:|---:|---:|
+| text | 75 | 4.462 | 5.883 | 150195 | 72.09 |
+| text | 85 | 4.247 | 6.657 | 183230 | 87.95 |
+| noise | 75 | 11.227 | 17.969 | 1248134 | 599.1 |
+| noise | 85 | 12.373 | 19.061 | 1569776 | 753.49 |
+
+[Sample run](benchmarks/jpeg-linux.json) on a shared Linux x86-64 host reporting AMD EPYC 9V74. Each case uses one OpenCV thread, 10 warmups and 100 timed encodes with the JPEG options from [capture.py](core/capture.py). Noise is a stress case. The bandwidth column multiplies frame bytes by 8 × 60 and excludes protocol overhead. Capture, resizing, network transit, decoding and display time are outside this measurement.
+
+To reproduce in a separate Python 3.12 environment:
+
+```bash
+python -m pip install numpy==2.3.5 opencv-python-headless==5.1.0.95
+python benchmarks/jpeg.py --samples 100
+```
+
 ### Repeatable benchmarking methodology
 
 To evaluate actual performance honestly on your hardware:
