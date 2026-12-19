@@ -9,6 +9,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.metrics import (
+    MAX_PENDING_PINGS,
     UNAVAILABLE_METRIC,
     StreamMetrics,
     format_stats_text,
@@ -83,6 +84,23 @@ class StreamMetricsTests(unittest.TestCase):
         clock.advance(4.0)
         self.assertEqual(metrics.snapshot(), (None, None))
         self.assertEqual(metrics.signal_values(), (UNAVAILABLE_METRIC, UNAVAILABLE_METRIC))
+
+    def test_refreshing_a_pending_ping_does_not_evict_another_token(self):
+        metrics = StreamMetrics()
+        for i in range(MAX_PENDING_PINGS):
+            metrics.record_ping(i, now=0.0)
+        metrics.record_ping(1, now=0.02)
+        self.assertAlmostEqual(metrics.record_pong(0, now=0.03), 30.0)
+        self.assertAlmostEqual(metrics.record_pong(1, now=0.03), 10.0)
+
+    def test_overflow_evicts_the_oldest_unrefreshed_ping(self):
+        metrics = StreamMetrics()
+        for i in range(MAX_PENDING_PINGS):
+            metrics.record_ping(i, now=0.0)
+        metrics.record_ping(0, now=0.02)
+        metrics.record_ping(MAX_PENDING_PINGS, now=0.03)
+        self.assertIsNone(metrics.record_pong(1, now=0.04))
+        self.assertAlmostEqual(metrics.record_pong(0, now=0.04), 20.0)
 
     def test_reset_clears_measurements_and_pending_pings(self):
         clock = FakeClock(10.0)

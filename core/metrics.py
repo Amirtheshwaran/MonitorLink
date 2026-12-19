@@ -101,6 +101,8 @@ class StreamMetrics:
         if not key:
             return
         t = self._clock() if now is None else now
+        # Reinsert a refreshed token at the newest end before checking capacity.
+        self._pending_pings.pop(key, None)
         if len(self._pending_pings) >= MAX_PENDING_PINGS:
             oldest_key = next(iter(self._pending_pings))
             self._pending_pings.pop(oldest_key, None)
