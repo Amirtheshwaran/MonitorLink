@@ -44,6 +44,12 @@ jobs:
           pyinstaller --noconfirm --onedir --windowed --name MonitorLink --add-data "driver;driver" --add-data "static;static" --add-data "assets;assets" --icon assets/icon.ico MonitorLink.py
           Copy-Item run_pc.bat, run_laptop.bat, install_driver.bat, LICENSE, README.md dist/MonitorLink
           Compress-Archive dist/MonitorLink MonitorLink-portable.zip
+      - name: Start the packaged app
+        run: |
+          $app = Start-Process dist/MonitorLink/MonitorLink.exe -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "The packaged app closed with code $($app.ExitCode)" }
+          Stop-Process $app
       - uses: actions/upload-artifact@v4
         with:
           name: MonitorLink-portable

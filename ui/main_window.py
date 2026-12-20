@@ -271,6 +271,7 @@ class MainWindow(QMainWindow):
         self.btn_refresh_displays = QPushButton("↻", self.display_row)
         self.btn_refresh_displays.setFixedSize(30, 30)
         self.btn_refresh_displays.setProperty("class", "GhostBtn")
+        self.btn_refresh_displays.setStyleSheet("padding: 0; font-size: 15px;")
         self.btn_refresh_displays.setToolTip("Refresh connected displays")
         self.btn_refresh_displays.clicked.connect(self._refresh_display_list)
         disp_layout.addWidget(self.btn_refresh_displays)
