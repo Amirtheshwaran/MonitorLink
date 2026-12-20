@@ -13,7 +13,7 @@ if not exist ".venv\Scripts\pyinstaller.exe" (
 )
 
 echo Packaging into dist\MonitorLink ...
-".venv\Scripts\pyinstaller.exe" --noconfirm --onedir --windowed --name "MonitorLink" --add-data "driver;driver" --add-data "static;static" MonitorLink.py
+".venv\Scripts\pyinstaller.exe" --noconfirm --onedir --windowed --name "MonitorLink" --add-data "driver;driver" --add-data "static;static" --add-data "assets;assets" --icon "assets\icon.ico" MonitorLink.py
 
 echo.
 echo ========================================================

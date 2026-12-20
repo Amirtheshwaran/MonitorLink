@@ -19,6 +19,7 @@ from core.streamer import HostStreamer
 from core.receiver import StreamReceiver
 from core.discovery import DiscoveryService, get_local_ip_addresses
 from core.power_manager import PowerManager
+from core.version import VERSION
 from ui.components import StatusDot, MonitorIcon, DeviceCard
 from ui.monitor_window import MonitorWindow
 from ui.styles import PRO_THEME_QSS
@@ -136,8 +137,9 @@ class SettingsDialog(QDialog):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, initial_mode: str = "pc"):
+    def __init__(self, initial_mode: str = "pc", allow_input: bool = False):
         super().__init__()
+        self.allow_input = allow_input
         self.setWindowTitle("MonitorLink")
         self.setFixedSize(480, 440)
         self.setStyleSheet(PRO_THEME_QSS)
@@ -187,7 +189,7 @@ class MainWindow(QMainWindow):
         title_lbl.setStyleSheet("font-size: 14px; font-weight: 700; color: #f4f4f5; letter-spacing: -0.2px;")
         header.addWidget(title_lbl)
 
-        version_lbl = QLabel("v1.0", self)
+        version_lbl = QLabel(f"v{VERSION}", self)
         version_lbl.setStyleSheet("font-size: 10px; color: #52525b; font-weight: 600; padding-top: 2px;")
         header.addWidget(version_lbl)
 
@@ -346,7 +348,8 @@ class MainWindow(QMainWindow):
         self.host_streamer = HostStreamer(
             port=8765,
             target_fps=60,
-            quality=self.cfg.get("quality", 85)
+            quality=self.cfg.get("quality", 85),
+            allow_input=self.allow_input,
         )
         self.host_streamer.client_connected.connect(self._on_client_linked)
         self.host_streamer.client_disconnected.connect(self._on_client_unlinked)

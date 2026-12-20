@@ -44,6 +44,7 @@ from ui.main_window import MainWindow
 def main():
     parser = argparse.ArgumentParser(description="MonitorLink - Use Laptop as Secondary Screen")
     parser.add_argument("--mode", choices=["pc", "laptop"], default="pc", help="Initial mode (pc or laptop)")
+    parser.add_argument("--allow-input", action="store_true", help="Let connected receivers move this PC's mouse")
 
     args = parser.parse_args()
 
@@ -63,7 +64,7 @@ def main():
     if os.path.exists(icon_path):
         app.setWindowIcon(QIcon(icon_path))
 
-    window = MainWindow(initial_mode=args.mode)
+    window = MainWindow(initial_mode=args.mode, allow_input=args.allow_input)
     if os.path.exists(icon_path):
         window.setWindowIcon(QIcon(icon_path))
     window.show()

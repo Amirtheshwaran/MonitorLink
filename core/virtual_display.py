@@ -227,6 +227,3 @@ timeout /t 5
 """
         with open(script_path, "w", encoding="utf-8") as f:
             f.write(content)
-
-
-VirtualDisplayManager.create_install_script()

@@ -56,6 +56,12 @@ class DiscoveryHelpersTests(unittest.TestCase):
         self.assertEqual(results[0]["bcast"], "192.168.10.255")
         self.assertEqual(results[0]["type"], "Wired (Ethernet/USB)")
 
+    def test_wireless_adapters_are_not_called_wired(self):
+        for name in ("Wi-Fi", "wlan0", "Wireless LAN adapter"):
+            self.assertFalse(discovery.is_wired_interface(name), name)
+        for name in ("Ethernet 2", "Local Area Connection", "USB Network"):
+            self.assertTrue(discovery.is_wired_interface(name), name)
+
     def test_get_local_ip_addresses_falls_back_to_loopback_when_empty(self):
         with patch.object(discovery.psutil, "net_if_addrs", return_value={}):
             results = discovery.get_local_ip_addresses()
@@ -90,6 +96,12 @@ class InputHandlerMockedTests(unittest.TestCase):
             input_handler.InputHandler.send_mouse_button("left", True)
             input_handler.InputHandler.send_mouse_button("invalid", True)
         self.assertEqual(fake_user32.SendInput.call_count, 1)
+
+    def test_each_button_release_matches_its_press(self):
+        # Windows gives every release flag twice the value of its press flag.
+        for name in ("LEFT", "RIGHT", "MIDDLE"):
+            press = getattr(input_handler, f"MOUSEEVENTF_{name}DOWN")
+            self.assertEqual(getattr(input_handler, f"MOUSEEVENTF_{name}UP"), press * 2, name)
 
     def test_send_mouse_wheel_and_key_invoke_sendinput(self):
         fake_user32, fake_windll = self._mock_ctypes()

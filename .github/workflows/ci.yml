@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - name: Open the app
+        run: python tests/open_app.py screens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: screens
+
+  package:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt pyinstaller
+      - name: Build the portable app
+        run: |
+          pyinstaller --noconfirm --onedir --windowed --name MonitorLink --add-data "driver;driver" --add-data "static;static" --add-data "assets;assets" --icon assets/icon.ico MonitorLink.py
+          Copy-Item run_pc.bat, run_laptop.bat, install_driver.bat, LICENSE, README.md dist/MonitorLink
+          Compress-Archive dist/MonitorLink MonitorLink-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MonitorLink-portable
+          path: MonitorLink-portable.zip
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME MonitorLink-portable.zip --title "MonitorLink $env:GITHUB_REF_NAME" --generate-notes

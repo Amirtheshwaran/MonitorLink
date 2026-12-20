@@ -6,14 +6,17 @@ Also hosts a built-in HTTP server for browser-based receiver fallback.
 """
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
+import socket
 import threading
 import time
 from typing import Callable, Optional
+from urllib.parse import urlsplit
 import websockets
-from websockets.server import WebSocketServerProtocol
+from websockets.asyncio.server import ServerConnection
 from PyQt6.QtCore import QObject, pyqtSignal
 from core.capture import ScreenCapture, WindowCapture
 from core.input_handler import InputHandler
@@ -21,6 +24,27 @@ from core.input_handler import InputHandler
 logger = logging.getLogger(__name__)
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
+
+
+def is_trusted_origin(origin: Optional[str], host: Optional[str]) -> bool:
+    """Accept the native receiver (no Origin) and the receiver page we serve ourselves.
+
+    Browsers let any website open a WebSocket to a local address, so without this
+    a page open on this PC could read the stream. Requiring an IP address or this
+    PC's own name also stops a site that points its domain at a local address.
+    """
+    if origin is None:
+        return True
+    if not host or urlsplit(origin).netloc.lower() != host.lower():
+        return False
+    name = urlsplit(f"//{host}").hostname or ""
+    if name in ("localhost", socket.gethostname().lower()):
+        return True
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return True
 
 
 class HostStreamer(QObject):
@@ -37,6 +61,7 @@ class HostStreamer(QObject):
         on_client_connected: Optional[Callable] = None,
         on_client_disconnected: Optional[Callable] = None,
         on_delink_received: Optional[Callable] = None,
+        allow_input: bool = False,
     ):
         super().__init__()
         self.port = port
@@ -59,11 +84,11 @@ class HostStreamer(QObject):
         self.capturer = None
 
         # Connected clients
-        self.stream_clients: set[WebSocketServerProtocol] = set()
-        self.control_clients: set[WebSocketServerProtocol] = set()
+        self.stream_clients: set[ServerConnection] = set()
+        self.control_clients: set[ServerConnection] = set()
 
-        # Input passthrough
-        self.allow_input_passthrough = True
+        # Off unless asked for: anyone who can reach the port could move this mouse
+        self.allow_input_passthrough = allow_input
 
         # Statistics
         self.current_fps = 0.0
@@ -183,12 +208,15 @@ class HostStreamer(QObject):
 
     async def _process_http_request(self, connection, request):
         """Serves HTTP files for browser receiver if request is not a WebSocket upgrade."""
-        upgrade = request.headers.get("Upgrade", "")
-        if upgrade and upgrade.lower() == "websocket":
-            return None  # Proceed with WebSocket handshake
-
         from websockets.http11 import Response
         from websockets.datastructures import Headers
+
+        upgrade = request.headers.get("Upgrade", "")
+        if upgrade and upgrade.lower() == "websocket":
+            if is_trusted_origin(request.headers.get("Origin"), request.headers.get("Host")):
+                return None  # Proceed with WebSocket handshake
+            logger.warning("Refused a WebSocket from another website")
+            return Response(403, "Forbidden", Headers([("Content-Type", "text/plain")]), b"Forbidden")
 
         # Handle simple HTTP request
         clean_path = request.path.split("?")[0].strip("/")
@@ -211,12 +239,11 @@ class HostStreamer(QObject):
             headers = Headers([
                 ("Content-Type", content_type),
                 ("Content-Length", str(len(body))),
-                ("Access-Control-Allow-Origin", "*"),
             ])
             return Response(200, "OK", headers, body)
         return Response(404, "Not Found", Headers([("Content-Type", "text/plain")]), b"File Not Found")
 
-    async def _handle_client(self, websocket: WebSocketServerProtocol, *args):
+    async def _handle_client(self, websocket: ServerConnection, *args):
         # Determine path from request or args
         path = getattr(getattr(websocket, "request", None), "path", "")
         if not path and args:
@@ -268,7 +295,7 @@ class HostStreamer(QObject):
             asyncio.run_coroutine_threadsafe(self._broadcast_control(msg), self._loop)
         logger.info("Sent activate_monitor command to all standby receivers")
 
-    async def _handle_control_message(self, websocket: WebSocketServerProtocol, data: dict):
+    async def _handle_control_message(self, websocket: ServerConnection, data: dict):
         msg_type = data.get("type")
         if msg_type == "link_request":
             logger.info("Link requested by client")

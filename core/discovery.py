@@ -28,6 +28,14 @@ def is_opposite_role(r1: str, r2: str) -> bool:
     return (r1 in HOST_ROLES and r2 in CLIENT_ROLES) or (r1 in CLIENT_ROLES and r2 in HOST_ROLES)
 
 
+def is_wired_interface(name: str) -> bool:
+    """Guess from the adapter name. "wlan" contains "lan", so wireless is ruled out first."""
+    name = name.lower()
+    if any(k in name for k in ("wi-fi", "wifi", "wlan", "wireless")):
+        return False
+    return any(k in name for k in ("ethernet", "lan", "local area", "usb"))
+
+
 def get_local_ip_addresses() -> list[dict]:
     """Get all non-loopback IPv4 addresses with their interface names, types, and broadcast addresses."""
     results = []
@@ -35,7 +43,6 @@ def get_local_ip_addresses() -> list[dict]:
         for iface, addrs in psutil.net_if_addrs().items():
             for addr in addrs:
                 if addr.family == socket.AF_INET and not addr.address.startswith("127."):
-                    is_wired = any(k in iface.lower() for k in ["ethernet", "lan", "local area", "usb"])
                     bcast = None
                     if addr.netmask:
                         try:
@@ -47,7 +54,7 @@ def get_local_ip_addresses() -> list[dict]:
                         "iface": iface,
                         "ip": addr.address,
                         "bcast": bcast,
-                        "type": "Wired (Ethernet/USB)" if is_wired else "Wi-Fi (Wireless)"
+                        "type": "Wired (Ethernet/USB)" if is_wired_interface(iface) else "Wi-Fi (Wireless)"
                     })
     except Exception as e:
         logger.error(f"Error enumerating local IP addresses: {e}")
