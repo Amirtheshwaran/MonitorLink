@@ -39,7 +39,7 @@ For an extended desktop on a one-monitor PC, run `install_driver.bat` as adminis
 
 There is no password or encryption. Anyone on the same network can view the stream while MonitorLink is open, so use it on a network you trust. Remote mouse control is off unless you start with `--allow-input`.
 
-> Version 1.1.0 and older also let any website open on the PC read the stream. That is fixed on `main`.
+> Version 1.1.0 and older also let any website open on the PC read the stream. Update to [1.1.1](https://github.com/Amirtheshwaran/MonitorLink/releases/latest).
 
 ## Limits
 
